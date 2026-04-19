@@ -1,0 +1,69 @@
+version: "3.9"
+
+services:
+  # ─── MCP Gateway Server (SSE mode for web apps) ──────────────
+  ey-mcp-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ey-mcp-gateway
+    ports:
+      - "${EY_SSE_PORT:-8000}:8000"
+    environment:
+      - EY_API_KEY=${EY_API_KEY}
+      - EY_ENDPOINT=${EY_ENDPOINT}
+      - EY_API_VERSION=${EY_API_VERSION:-2024-08-01-preview}
+      - REDIS_URL=redis://redis:6379/0
+      - CACHE_ENABLED=true
+      - ROUTER_ENABLED=true
+      - MAKER_CHECKER_ENABLED=true
+      - MOA_ENABLED=true
+      - CONTEXT_GUARDIAN_ENABLED=true
+      - PII_SCRUBBER_ENABLED=true
+      - OTEL_TRACING_ENABLED=true
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+      - LOG_LEVEL=INFO
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - ey-network
+
+  # ─── Redis (Semantic Cache) ──────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: ey-mcp-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ey-network
+
+  # ─── OpenTelemetry Collector (Optional) ──────────────────────
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.96.0
+    container_name: ey-mcp-otel
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8889:8889"   # Prometheus metrics
+    volumes:
+      - ./otel-config.yaml:/etc/otelcol-contrib/config.yaml
+    restart: unless-stopped
+    networks:
+      - ey-network
+
+volumes:
+  redis-data:
+
+networks:
+  ey-network:
+    driver: bridge
